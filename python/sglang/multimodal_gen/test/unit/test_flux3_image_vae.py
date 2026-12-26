@@ -190,6 +190,7 @@ class TestFlux3ImageVAE(unittest.TestCase):
                     handle.remove()
                 self.assertEqual(len(called), 1)
 
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
     def test_upsample_fold_cache_dropped_on_device_move(self):
         upsample = Upsample(16).to("cuda", torch.bfloat16).eval()
         folded = upsample._folded_weight()
