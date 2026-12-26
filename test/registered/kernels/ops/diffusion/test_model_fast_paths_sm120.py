@@ -405,6 +405,8 @@ def test_sana_glumbconv_forward_is_bit_exact(monkeypatch):
     assert _sana_bit_equal(actual, expected)
     assert inv_gate.verified and dw_gate.verified
     assert not inv_gate.disabled and not dw_gate.disabled
+
+
 @torch.no_grad()
 def test_sana_glumb_inverted_signature_distinguishes_weight_shape(monkeypatch):
     """A contiguous 1x1 weight has the same strides for different
@@ -426,7 +428,6 @@ def test_sana_glumb_inverted_signature_distinguishes_weight_shape(monkeypatch):
     )
     assert len(gate.verified_sigs) == 2
     assert any(sig != first_sig for sig in gate.verified_sigs)
-
 
 
 if __name__ == "__main__":
