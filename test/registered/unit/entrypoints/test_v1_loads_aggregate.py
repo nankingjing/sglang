@@ -7,8 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import fastapi
 import msgspec.msgpack
-from fastapi import HTTPException
 
 from sglang.srt.entrypoints import v1_loads
 from sglang.srt.entrypoints.v1_loads import get_loads
@@ -237,6 +237,18 @@ class TestGetLoads(CustomTestCase):
                 os.unlink(path)
 
 
+class _FakeLoadsTokenizerManager:
+    metrics_collector = None
+
+    def __init__(self, loads):
+        self.loads = loads
+
+    async def get_loads(self, include=None, dp_rank=None):
+        return [
+            load for load in self.loads if dp_rank is None or load.dp_rank == dp_rank
+        ]
+
+
 class TestUnknownIncludeSection(CustomTestCase):
     """An unknown `include` section is a client error, not a server error.
 
@@ -247,34 +259,39 @@ class TestUnknownIncludeSection(CustomTestCase):
     validates the query itself, matching the Rust frontend of this endpoint.
     """
 
+    def setUp(self):
+        from sglang.srt.entrypoints.v1_loads import get_loads
+        from sglang.srt.runtime_context import get_context
+
+        self.get_loads = get_loads
+        self.get_context = get_context
+
+    def _run(self, manager, **kwargs):
+        with self.get_context().override_server_args(
+            tp_size=1, dp_size=1, pp_size=1, attn_dp_size=1
+        ):
+            return asyncio.run(self.get_loads(tokenizer_manager=manager, **kwargs))
+
     @staticmethod
     def _manager(loads=None):
         if loads is None:
             loads = [LoadSnapshot(dp_rank=0, num_running_reqs=1)]
-        return _FakeHttpTokenizerManager(loads)
+        return _FakeLoadsTokenizerManager(loads)
 
     def test_json_format_rejects_an_unknown_section(self):
         manager = self._manager()
-        self.addCleanup(manager.restore)
 
-        with self.assertRaises(HTTPException) as caught:
-            asyncio.run(get_loads(include="core,bogus", tokenizer_manager=manager))
+        with self.assertRaises(fastapi.HTTPException) as caught:
+            self._run(manager, include="core,bogus")
 
         self.assertEqual(caught.exception.status_code, 400)
         self.assertIn("bogus", caught.exception.detail)
 
     def test_prometheus_format_rejects_an_unknown_section(self):
         manager = self._manager()
-        self.addCleanup(manager.restore)
 
-        with self.assertRaises(HTTPException) as caught:
-            asyncio.run(
-                get_loads(
-                    include="core,bogus",
-                    format="prometheus",
-                    tokenizer_manager=manager,
-                )
-            )
+        with self.assertRaises(fastapi.HTTPException) as caught:
+            self._run(manager, include="core,bogus", format="prometheus")
 
         self.assertEqual(caught.exception.status_code, 400)
         self.assertIn("bogus", caught.exception.detail)
@@ -283,11 +300,8 @@ class TestUnknownIncludeSection(CustomTestCase):
         # Parity with the Rust ``parse_include``: once ``all`` is present the
         # other names are not inspected, so this answers rather than 400.
         manager = self._manager()
-        self.addCleanup(manager.restore)
 
-        response = asyncio.run(
-            get_loads(include="all,bogus", tokenizer_manager=manager)
-        )
+        response = self._run(manager, include="all,bogus")
 
         self.assertEqual(len(response["loads"]), 1)
 
@@ -296,19 +310,17 @@ class TestUnknownIncludeSection(CustomTestCase):
         # attached yet) never reached ``to_dict`` at all. The query is still
         # invalid, so it is still a 400.
         manager = self._manager([])
-        self.addCleanup(manager.restore)
 
-        with self.assertRaises(HTTPException) as caught:
-            asyncio.run(get_loads(include="bogus", tokenizer_manager=manager))
+        with self.assertRaises(fastapi.HTTPException) as caught:
+            self._run(manager, include="bogus")
 
         self.assertEqual(caught.exception.status_code, 400)
         self.assertIn("bogus", caught.exception.detail)
 
     def test_a_valid_section_still_answers(self):
         manager = self._manager()
-        self.addCleanup(manager.restore)
 
-        response = asyncio.run(get_loads(include="core", tokenizer_manager=manager))
+        response = self._run(manager, include="core")
 
         self.assertEqual(len(response["loads"]), 1)
 
