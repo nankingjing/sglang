@@ -237,10 +237,9 @@ def test_sana_wm_dense_temporal_k_runs_on_sm120(monkeypatch):
     from sglang.multimodal_gen.runtime.models.dits.sana_blocks import attention as wm
 
     torch.manual_seed(77)
-    model = wm.BidirectionalGDNUCPESinglePathLiteLA.__new__(
-        wm.BidirectionalGDNUCPESinglePathLiteLA
-    )
-    nn.Module.__init__(model)
+    # The temporal conv helpers take their `_ShortConvolution` explicitly, so the
+    # block's projection dims are unused; keep the construction small.
+    model = wm.BidirectionalGDNUCPESinglePathLiteLA(in_dim=32, heads=2, head_dim=16)
     conv = wm._ShortConvolution(2240, 4).cuda().bfloat16()
     conv.weight.normal_(std=0.1)
     frames, height, width = 4, 22, 40
