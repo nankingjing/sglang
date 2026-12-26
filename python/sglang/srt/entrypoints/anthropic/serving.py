@@ -16,6 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
+from sglang.srt.entrypoints import request_headers
 from sglang.srt.entrypoints.anthropic.protocol import (
     AnthropicContentBlock,
     AnthropicCountTokensRequest,
@@ -53,7 +54,6 @@ from sglang.srt.entrypoints.openai.protocol import (
     ToolChoice,
     ToolChoiceFuncName,
 )
-from sglang.srt.entrypoints.request_headers import apply_session_id_header
 from sglang.srt.observability.req_time_stats import monotonic_time
 
 if TYPE_CHECKING:
@@ -204,7 +204,9 @@ class AnthropicServing:
             # `/v1/messages` builds its chat request here and calls the serving layer
             # directly, so the header fallback the HTTP routes apply never runs on
             # this path; applying it here keeps the header honoured for both APIs.
-            apply_session_id_header(chat_request, getattr(raw_request, "headers", {}))
+            request_headers.apply_session_id_header(
+                chat_request, getattr(raw_request, "headers", {})
+            )
         except asyncio.CancelledError:
             raise
         except Exception as e:
